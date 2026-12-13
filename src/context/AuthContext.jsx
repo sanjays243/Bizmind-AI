@@ -43,8 +43,8 @@ export function AuthProvider({ children }) {
     return () => { isMounted = false; };
   }, []);
 
-  const login = async (email, password) => {
-    const data = await authService.login({ email, password });
+  const login = async (email, password, portal) => {
+    const data = await authService.login({ email, password, portal });
     if (data?.user) {
       setCurrentUser(data.user);
     }
@@ -60,11 +60,8 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    try {
-      await authService.logout();
-    } finally {
-      setCurrentUser(null);
-    }
+    setCurrentUser(null);
+    await authService.logout();
   };
 
   const refreshUser = async () => {

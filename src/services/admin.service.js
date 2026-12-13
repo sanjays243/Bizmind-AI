@@ -1,27 +1,50 @@
 import { apiRequest } from './api';
+import { localUsersStore } from './localUsersStore';
+
+const isOfflineApiError = (err) => Boolean(err?.isApiUnavailable || !err?.status);
 
 export const adminService = {
   // 1. Overview Dashboard Summary
   async getDashboardSummary() {
-    const res = await apiRequest('/admin/dashboard/summary');
-    return res.data;
+    try {
+      const res = await apiRequest('/admin/dashboard/summary');
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.getSummaryStats();
+    }
   },
 
   // 2. Analytics
   async getUserGrowth(months = 6) {
-    const res = await apiRequest(`/admin/analytics/user-growth?months=${months}`);
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/analytics/user-growth?months=${months}`);
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.getUserGrowth(months);
+    }
   },
 
   async getBusinessCategories() {
-    const res = await apiRequest('/admin/analytics/business-categories');
-    return res.data;
+    try {
+      const res = await apiRequest('/admin/analytics/business-categories');
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.getBusinessCategories();
+    }
   },
 
   async getActivityLogs(page = 1, limit = 20, filters = {}) {
-    const params = new URLSearchParams({ page, limit, ...filters });
-    const res = await apiRequest(`/admin/analytics/activity?${params.toString()}`);
-    return res.data;
+    try {
+      const params = new URLSearchParams({ page, limit, ...filters });
+      const res = await apiRequest(`/admin/analytics/activity?${params.toString()}`);
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.getActivityLogs(page, limit);
+    }
   },
 
   // 3. Business Management
@@ -69,30 +92,50 @@ export const adminService = {
 
   // 4. User Management
   async getUsers(params = {}) {
-    const query = new URLSearchParams(params).toString();
-    const res = await apiRequest(`/admin/users?${query}`);
-    return res.data;
+    try {
+      const query = new URLSearchParams(params).toString();
+      const res = await apiRequest(`/admin/users?${query}`);
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.listUsers(params);
+    }
   },
 
   async getUserById(id) {
-    const res = await apiRequest(`/admin/users/${id}`);
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/users/${id}`);
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.getUserById(id);
+    }
   },
 
   async updateUserStatus(id, isActive) {
-    const res = await apiRequest(`/admin/users/${id}/status`, {
-      method: 'PATCH',
-      body: { isActive },
-    });
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/users/${id}/status`, {
+        method: 'PATCH',
+        body: { isActive },
+      });
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.updateUserStatus(id, isActive);
+    }
   },
 
   async updateUserRole(id, role) {
-    const res = await apiRequest(`/admin/users/${id}/role`, {
-      method: 'PATCH',
-      body: { role },
-    });
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/users/${id}/role`, {
+        method: 'PATCH',
+        body: { role },
+      });
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.updateUserRole(id, role);
+    }
   },
 
   // 5. Categories Management

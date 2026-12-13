@@ -73,30 +73,6 @@ export default function AuthPage({
     return { label: 'Bank-Grade (Strong)', color: 'bg-[#FF6B00]' };
   };
 
-  // 1-Click Demo Credentials loader for testing
-  const handleLoadDemoCredentials = (targetRole = 'admin') => {
-    if (targetRole === 'admin') {
-      setEmail('admin@bizmind.ai');
-      setPassword('Admin@BizMind2026!');
-      setMode('login');
-      setErrors({});
-      setNotification({
-        type: 'info',
-        message: 'Admin credentials loaded! Click "Sign In to Workspace" to access Admin Dashboard.',
-      });
-    } else {
-      setEmail('founder@apexretail.com');
-      setPassword('Founder2026!');
-      setMode('login');
-      setErrors({});
-      setNotification({
-        type: 'info',
-        message: 'User credentials loaded! Click "Sign In to Workspace" to access User Dashboard.',
-      });
-    }
-    setTimeout(() => setNotification(null), 5000);
-  };
-
   // Form Submission via real Node.js / Express backend
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -140,20 +116,14 @@ export default function AuthPage({
 
     try {
       if (mode === 'login') {
-        const res = await login(email.trim().toLowerCase(), password);
+        const res = await login(email.trim().toLowerCase(), password, 'user');
         const user = res?.user;
-        const role = user?.role || 'user';
 
         if (onLoginSuccess) {
           onLoginSuccess(user);
         }
 
-        // Role-Based Redirection: Admins to /admin/dashboard, users to /dashboard
-        if (role === 'admin') {
-          navigate('/admin/dashboard');
-        } else {
-          navigate('/dashboard');
-        }
+        navigate('/dashboard', { replace: true });
       } else {
         // Signup: Normal registrations always receive the "user" role
         const [firstName, ...rest] = fullName.trim().split(' ');
@@ -234,7 +204,7 @@ export default function AuthPage({
             <div className="flex justify-between items-center text-xs text-gray-500">
               <span>Access Level:</span>
               <span className="font-semibold text-[#0D0D0D]">
-                {isAdmin ? 'Super Administrator (Full System)' : 'Registered Founder / Member'}
+                {isAdmin ? 'System Administrator (Full Platform & Users)' : 'Standard User Account (Business Owner)'}
               </span>
             </div>
           </div>
@@ -373,8 +343,14 @@ export default function AuthPage({
           
           {/* Notification banner */}
           {notification && (
-            <div className="mb-6 p-4 rounded-xl bg-orange-50 border border-orange-200 text-[#0D0D0D] text-xs font-medium flex items-center gap-3 animate-fade-in">
-              <Sparkles className="w-4 h-4 text-[#FF6B00] flex-shrink-0" />
+            <div className={`mb-6 p-4 rounded-xl text-xs font-semibold flex items-center gap-3 animate-fade-in border ${
+              notification.type === 'error'
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-orange-50 border-orange-200 text-[#0D0D0D]'
+            }`}>
+              {notification.type === 'error'
+                ? <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
+                : <Sparkles className="w-4 h-4 text-[#FF6B00] flex-shrink-0" />}
               <span>{notification.message}</span>
             </div>
           )}
@@ -490,85 +466,13 @@ export default function AuthPage({
               {/* Heading */}
               <div className="space-y-1">
                 <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0D0D0D]">
-                  {mode === 'login' ? 'Sign in to BizMind AI' : 'Create your Business Account'}
+                  {mode === 'login' ? 'User Sign In' : 'Create your Business Account'}
                 </h2>
                 <p className="text-gray-500 text-xs sm:text-sm">
                   {mode === 'login'
-                    ? 'Enter your credentials or use Single Sign-On to access your dashboard.'
-                    : 'Get started in under 2 minutes. No credit card required.'}
+                    ? 'Sign in with your registered user email and password.'
+                    : 'Register a new user account to start managing your business and finances.'}
                 </p>
-              </div>
-
-              {/* Fast Single Sign-On (Google & Microsoft) */}
-              <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={handleLoadDemoCredentials}
-                    className="flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border border-gray-200 hover:border-[#0D0D0D] bg-white hover:bg-gray-50 text-xs font-bold text-[#0D0D0D] transition-colors cursor-pointer"
-                  >
-                    {/* Google SVG */}
-                    <svg className="w-4 h-4" viewBox="0 0 24 24">
-                      <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-                      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.15C3.26 21.36 7.33 24 12 24z"/>
-                      <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.24C.45 8.15 0 9.92 0 12s.45 3.85 1.24 5.42l4.04-3.15z"/>
-                      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.24 6.58l4.04 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-                    </svg>
-                    <span>Google SSO</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleLoadDemoCredentials}
-                    className="flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border border-gray-200 hover:border-[#0D0D0D] bg-white hover:bg-gray-50 text-xs font-bold text-[#0D0D0D] transition-colors cursor-pointer"
-                  >
-                    {/* Microsoft SVG */}
-                    <svg className="w-4 h-4" viewBox="0 0 23 23">
-                      <path fill="#f35325" d="M1 1h10v10H1z"/>
-                      <path fill="#81bc06" d="M12 1h10v10H12z"/>
-                      <path fill="#05a6f0" d="M1 12h10v10H1z"/>
-                      <path fill="#ffba08" d="M12 12h10v10H12z"/>
-                    </svg>
-                    <span>Microsoft Work</span>
-                  </button>
-                </div>
-
-                {/* 1-Click Demo Fill Banners */}
-                {mode === 'login' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleLoadDemoCredentials('admin')}
-                      className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-200/80 flex items-center justify-between cursor-pointer hover:bg-orange-100/70 transition-colors text-left"
-                    >
-                      <div className="flex items-center gap-2 text-xs font-semibold text-[#0D0D0D]">
-                        <span className="w-5 h-5 rounded-full bg-[#0D0D0D] text-[#FF6B00] flex items-center justify-center text-[10px] font-bold">👑</span>
-                        <span>Autofill Admin</span>
-                      </div>
-                      <span className="text-[10px] font-bold text-[#FF6B00]">admin@ →</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleLoadDemoCredentials('user')}
-                      className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-between cursor-pointer hover:bg-gray-100 transition-colors text-left"
-                    >
-                      <div className="flex items-center gap-2 text-xs font-semibold text-[#0D0D0D]">
-                        <span className="w-5 h-5 rounded-full bg-[#FF6B00] text-white flex items-center justify-center text-[10px] font-bold">⚡</span>
-                        <span>Autofill Founder</span>
-                      </div>
-                      <span className="text-[10px] font-bold text-gray-500">user@ →</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Divider */}
-              <div className="relative flex items-center justify-center">
-                <div className="border-t border-gray-200 w-full" />
-                <span className="bg-white px-3 text-xs font-medium text-gray-400 uppercase tracking-wider absolute">
-                  Or official credentials
-                </span>
               </div>
 
               {/* Main Form */}

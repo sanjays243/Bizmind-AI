@@ -5,7 +5,9 @@
  * and unified error extraction.
  */
 
-const API_BASE = '/api';
+const API_BASE = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`
+  : '/api';
 
 export const getAuthToken = () => {
   try {
@@ -71,12 +73,20 @@ export async function apiRequest(endpoint, options = {}) {
 
   try {
     const response = await fetch(url, config);
-    const contentType = response.headers.get('content-type');
+    const contentType = response.headers.get('content-type') || '';
     let data;
-    if (contentType && contentType.includes('application/json')) {
+    if (contentType.includes('application/json')) {
       data = await response.json();
     } else {
-      data = { message: await response.text() };
+      const text = await response.text();
+      // If a static host (e.g., Vercel SPA rewrite) returned HTML instead of JSON, treat as unreachable API
+      if (contentType.includes('text/html') || text.trim().startsWith('<!')) {
+        const error = new Error('Backend API is not connected to this deployment.');
+        error.status = 503;
+        error.isApiUnavailable = true;
+        throw error;
+      }
+      data = { message: text };
     }
 
     if (!response.ok) {
@@ -87,6 +97,10 @@ export async function apiRequest(endpoint, options = {}) {
       const error = new Error(data?.message || `Request failed with status ${response.status}`);
       error.status = response.status;
       error.data = data;
+      // Treat non-JSON 5xx responses (e.g. Vite proxy ECONNREFUSED when local backend isn't running) as unreachable API
+      if (response.status >= 500 && !contentType.includes('application/json')) {
+        error.isApiUnavailable = true;
+      }
       throw error;
     }
 

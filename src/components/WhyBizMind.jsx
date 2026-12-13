@@ -201,6 +201,8 @@ export default function WhyBizMind({
               <img
                 src="/images/decision_hero.jpg"
                 alt="Small business owner reviewing business performance and financial intelligence"
+                loading="lazy"
+                decoding="async"
                 className="w-full h-80 sm:h-96 object-cover object-top opacity-85 group-hover:scale-105 transition-transform duration-700"
               />
 

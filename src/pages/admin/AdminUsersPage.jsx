@@ -182,11 +182,11 @@ export default function AdminUsersPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-[#F4F4F5] border-b border-gray-200 text-xs font-bold uppercase tracking-wider text-gray-600">
                 <tr>
-                  <th className="py-3 px-4">User</th>
+                  <th className="py-3 px-4">User & ID</th>
                   <th className="py-3 px-4">Email Address</th>
                   <th className="py-3 px-4">Role</th>
-                  <th className="py-3 px-4">Businesses Owned</th>
-                  <th className="py-3 px-4">Registered Date</th>
+                  <th className="py-3 px-4">Logins & Activity</th>
+                  <th className="py-3 px-4">Businesses</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -195,10 +195,11 @@ export default function AdminUsersPage() {
                 {users.map((user) => {
                   const isSelf = authAdmin?._id === user._id;
                   const isAdmin = user.role === 'admin';
+                  const displayId = user.userCode || `USR-${String(user._id || '').slice(-4).toUpperCase()}`;
 
                   return (
                     <tr key={user._id} className="hover:bg-gray-50/80 transition-colors">
-                      {/* Name & Avatar */}
+                      {/* Name & ID */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-full bg-[#0D0D0D] text-[#FF6B00] font-black flex items-center justify-center text-xs shrink-0">
@@ -208,9 +209,12 @@ export default function AdminUsersPage() {
                             <span className="font-bold text-[#0D0D0D] block truncate">
                               {user.fullName || `${user.firstName} ${user.lastName}`}
                             </span>
+                            <span className="text-[10px] font-mono font-semibold text-gray-400">
+                              {displayId}{user.businessProfile?.businessName ? ` • ${user.businessProfile.businessName}` : ''}
+                            </span>
                             {isSelf && (
-                              <span className="text-[10px] text-[#FF6B00] font-bold">
-                                (You / Current Session)
+                              <span className="ml-1.5 text-[10px] text-[#FF6B00] font-bold">
+                                (You)
                               </span>
                             )}
                           </div>
@@ -236,14 +240,19 @@ export default function AdminUsersPage() {
                         </span>
                       </td>
 
-                      {/* Businesses Owned */}
-                      <td className="py-3 px-4 text-xs font-semibold text-[#0D0D0D]">
-                        {user.businessesOwned || 0} business profiles
+                      {/* Login Count & Last Login */}
+                      <td className="py-3 px-4 text-xs text-gray-600 whitespace-nowrap">
+                        <span className="font-bold text-[#0D0D0D] block">
+                          {user.loginCount || 0} {user.loginCount === 1 ? 'login' : 'logins'}
+                        </span>
+                        <span className="text-[10px] text-gray-400">
+                          {user.lastLogin ? `Last: ${new Date(user.lastLogin).toLocaleString()}` : 'Never logged in'}
+                        </span>
                       </td>
 
-                      {/* Registered Date */}
-                      <td className="py-3 px-4 text-xs text-gray-400 whitespace-nowrap">
-                        {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A'}
+                      {/* Businesses Owned */}
+                      <td className="py-3 px-4 text-xs font-semibold text-[#0D0D0D]">
+                        {user.businessesOwned || 0} profiles
                       </td>
 
                       {/* Status */}

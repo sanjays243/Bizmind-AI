@@ -12,7 +12,8 @@ import {
   Menu,
   X,
   ExternalLink,
-  ChevronRight
+  ChevronRight,
+  Shield
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -23,7 +24,7 @@ export default function UserDashboardLayout() {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
   const navLinks = [
@@ -75,7 +76,7 @@ export default function UserDashboardLayout() {
         {/* Navigation links */}
         <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
           <div className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-gray-300">
-            Founder Workspace
+            User Workspace
           </div>
 
           {navLinks.map((item) => {
@@ -114,6 +115,19 @@ export default function UserDashboardLayout() {
             </span>
             <ExternalLink className="w-3.5 h-3.5 text-gray-300" />
           </Link>
+
+          {currentUser?.role === 'admin' && (
+            <Link
+              to="/admin/dashboard"
+              className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#FF6B00] bg-[#FF6B00]/10 hover:bg-[#FF6B00]/20 transition-colors"
+            >
+              <span className="flex items-center gap-3">
+                <Shield className="w-4 h-4" />
+                <span>Admin Console</span>
+              </span>
+              <ChevronRight className="w-4 h-4" />
+            </Link>
+          )}
         </nav>
 
         {/* User Card & Logout */}
@@ -124,10 +138,10 @@ export default function UserDashboardLayout() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-white truncate">
-                {currentUser?.fullName || currentUser?.firstName || 'Founder'}
+                {currentUser?.fullName || currentUser?.firstName || 'User'}
               </p>
               <p className="text-[11px] text-gray-400 truncate">
-                {currentUser?.email}
+                {currentUser?.userCode ? `${currentUser.userCode} • ` : ''}{currentUser?.email}
               </p>
             </div>
           </div>
@@ -162,8 +176,20 @@ export default function UserDashboardLayout() {
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FF6B00]/10 text-[#FF6B00] uppercase">
-              Founder Edition
+            <div className="hidden sm:flex flex-col items-end">
+              <span className="text-xs font-bold text-[#0D0D0D]">
+                {currentUser?.fullName || currentUser?.firstName || 'User'}
+              </span>
+              <span className="text-[10px] text-gray-500 font-mono">
+                {currentUser?.userCode ? `${currentUser.userCode} • ` : ''}{currentUser?.email}
+              </span>
+            </div>
+            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase ${
+              currentUser?.role === 'admin'
+                ? 'bg-[#0D0D0D] text-[#FF6B00]'
+                : 'bg-[#FF6B00]/10 text-[#FF6B00]'
+            }`}>
+              {currentUser?.role === 'admin' ? 'Admin (User View)' : 'User Account'}
             </span>
             <div className="w-8 h-8 rounded-full bg-[#0D0D0D] text-[#FF6B00] font-bold flex items-center justify-center text-xs">
               {currentUser?.firstName?.charAt(0) || 'U'}

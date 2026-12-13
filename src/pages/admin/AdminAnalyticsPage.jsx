@@ -19,6 +19,12 @@ export default function AdminAnalyticsPage() {
   const [growthData, setGrowthData] = useState([]);
   const [catData, setCatData] = useState([]);
   const [activityLogs, setActivityLogs] = useState([]);
+  const [usageStats, setUsageStats] = useState({
+    totalUsers: 0,
+    totalLogins: 0,
+    activeWebsiteUsers: 0,
+    activeTodayUsers: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -35,6 +41,7 @@ export default function AdminAnalyticsPage() {
 
         if (isMounted) {
           setGrowthData(growthRes?.growth || []);
+          if (growthRes?.usageStats) setUsageStats(growthRes.usageStats);
           setCatData(catRes?.categories || []);
           setActivityLogs(logsRes?.logs || []);
         }
@@ -56,8 +63,47 @@ export default function AdminAnalyticsPage() {
           Platform Analytics & Audit Intelligence
         </h2>
         <p className="text-xs text-gray-400">
-          In-depth user adoption metrics, category saturation graphs, and immutable administrative audit logs.
+          Live user registrations, website login counts, category distribution, and activity logs.
         </p>
+      </div>
+
+      {/* Website Usage & Login Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-gray-500 font-semibold">
+            <span>Registered Users</span>
+            <Users className="w-4 h-4 text-[#FF6B00]" />
+          </div>
+          <p className="text-2xl font-black text-[#0D0D0D]">{loading ? '...' : usageStats.totalUsers}</p>
+          <p className="text-[11px] text-gray-400">Verified user accounts</p>
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-gray-500 font-semibold">
+            <span>Total Website Logins</span>
+            <Activity className="w-4 h-4 text-[#FF6B00]" />
+          </div>
+          <p className="text-2xl font-black text-[#0D0D0D]">{loading ? '...' : usageStats.totalLogins}</p>
+          <p className="text-[11px] text-gray-400">Cumulative user sign-ins</p>
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-gray-500 font-semibold">
+            <span>Users Used Website</span>
+            <Shield className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="text-2xl font-black text-emerald-700">{loading ? '...' : usageStats.activeWebsiteUsers}</p>
+          <p className="text-[11px] text-gray-400">{usageStats.activeTodayUsers || 0} active in last 24h</p>
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-gray-500 font-semibold">
+            <span>Tracked Events</span>
+            <BarChart3 className="w-4 h-4 text-[#0D0D0D]" />
+          </div>
+          <p className="text-2xl font-black text-[#0D0D0D]">{loading ? '...' : activityLogs.length}</p>
+          <p className="text-[11px] text-gray-400">Registrations, logins & actions</p>
+        </div>
       </div>
 
       {/* Main Charts Row */}
@@ -111,11 +157,20 @@ export default function AdminAnalyticsPage() {
                 <Area
                   type="monotone"
                   dataKey="users"
-                  name="Users"
+                  name="Registered Users"
                   stroke="#FF6B00"
                   strokeWidth={2.5}
                   fillOpacity={1}
                   fill="url(#growthGradFull)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="logins"
+                  name="Website Logins"
+                  stroke="#0D0D0D"
+                  strokeWidth={2}
+                  fillOpacity={0.08}
+                  fill="#0D0D0D"
                 />
               </AreaChart>
             </ResponsiveContainer>

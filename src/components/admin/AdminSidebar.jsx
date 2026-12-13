@@ -21,7 +21,7 @@ export default function AdminSidebar({ isOpen, onClose }) {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/login');
+    navigate('/admin/login', { replace: true });
   };
 
   const navItems = [

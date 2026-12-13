@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { findUserById, sanitizeUser } = require('../seed/devUsersStore');
 
 exports.protect = async (req, res, next) => {
   let token;
@@ -22,15 +23,23 @@ exports.protect = async (req, res, next) => {
         return res.status(403).json({ success: false, message: 'Your account has been deactivated. Please contact support.' });
       }
     } else {
-      req.user = {
-        _id: decoded.id || '650000000000000000000001',
-        role: decoded.role || 'admin',
-        email: decoded.email || 'admin@bizmind.ai',
-        firstName: decoded.firstName || 'BizMind',
-        lastName: decoded.lastName || 'Administrator',
-        fullName: 'BizMind Administrator',
-        isActive: true,
-      };
+      const devUser = sanitizeUser(findUserById(decoded.id));
+      if (devUser) {
+        if (!devUser.isActive) {
+          return res.status(403).json({ success: false, message: 'Your account has been deactivated. Please contact support.' });
+        }
+        req.user = devUser;
+      } else {
+        req.user = {
+          _id: decoded.id || '650000000000000000000002',
+          role: decoded.role || 'user',
+          email: decoded.email || 'user@bizmind.ai',
+          firstName: decoded.firstName || 'User',
+          lastName: decoded.lastName || '',
+          fullName: decoded.fullName || decoded.firstName || 'User',
+          isActive: true,
+        };
+      }
     }
     next();
   } catch (err) {

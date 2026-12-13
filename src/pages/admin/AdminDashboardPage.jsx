@@ -76,6 +76,9 @@ export default function AdminDashboardPage() {
     totalBusinessCategories: 0,
     totalActiveBusinesses: 0,
     newUsersThisMonth: 0,
+    totalLogins: 0,
+    activeWebsiteUsers: 0,
+    activeTodayUsers: 0,
   };
 
   const recentlyAdded = summaryData?.recentlyAddedBusinesses || [];
@@ -130,8 +133,16 @@ export default function AdminDashboardPage() {
           title="Registered Users"
           value={loading ? '...' : summary.totalUsers}
           icon={Users}
-          subtitle="Platform accounts"
-          trend="+12% MoM"
+          subtitle={`${summary.activeWebsiteUsers || 0} used website`}
+          trend={`${summary.totalLogins || 0} logins`}
+          trendPositive={true}
+        />
+        <AdminStatCard
+          title="Total Logins"
+          value={loading ? '...' : (summary.totalLogins || 0)}
+          icon={Activity}
+          subtitle={`${summary.activeTodayUsers || 0} active today`}
+          trend="Live sign-ins"
           trendPositive={true}
         />
         <AdminStatCard
@@ -144,22 +155,16 @@ export default function AdminDashboardPage() {
         />
         <AdminStatCard
           title="Categories"
-          value={loading ? '...' : (summary.totalBusinessCategories || 14)}
+          value={loading ? '...' : (summary.totalBusinessCategories || 6)}
           icon={FolderTree}
           subtitle="Industry sectors"
-        />
-        <AdminStatCard
-          title="Active Live"
-          value={loading ? '...' : summary.totalActiveBusinesses}
-          icon={Activity}
-          subtitle="Published publicly"
         />
         <AdminStatCard
           title="New This Month"
           value={loading ? '...' : summary.newUsersThisMonth}
           icon={UserPlus}
-          subtitle="Current calendar cycle"
-          trend="+8 this week"
+          subtitle="Registered this month"
+          trend={`${summary.totalActiveBusinesses || 0} active`}
           trendPositive={true}
         />
       </div>
@@ -401,6 +406,8 @@ export default function AdminDashboardPage() {
                 <th className="py-2.5 px-3">Name</th>
                 <th className="py-2.5 px-3">Email</th>
                 <th className="py-2.5 px-3">Role</th>
+                <th className="py-2.5 px-3">Logins</th>
+                <th className="py-2.5 px-3">Last Login</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3">Registered</th>
               </tr>
@@ -416,6 +423,12 @@ export default function AdminDashboardPage() {
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-800 uppercase">
                       {user.role}
                     </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-xs font-bold text-[#0D0D0D]">
+                    {user.loginCount || 0}
+                  </td>
+                  <td className="py-2.5 px-3 text-xs text-gray-500">
+                    {user.lastLogin ? new Date(user.lastLogin).toLocaleString() : 'Never'}
                   </td>
                   <td className="py-2.5 px-3">
                     <span

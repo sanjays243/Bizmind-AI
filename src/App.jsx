@@ -1,42 +1,54 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 
-// Public Components & Pages
+// Persistent Layouts & Chrome
 import Navbar from './components/Navbar';
-import HomePage from './pages/HomePage';
-import WhyBizMindPage from './pages/WhyBizMindPage';
-import SolutionsPage from './pages/SolutionsPage';
-import HowItWorksPage from './pages/HowItWorksPage';
-import ExploreBusinessesPage from './pages/ExploreBusinessesPage';
-import FeaturesPage from './pages/FeaturesPage';
-import AiAdvisorPage from './pages/AiAdvisorPage';
-import CalculatorPage from './pages/CalculatorPage';
-import AuthPage from './pages/AuthPage';
-import BusinessDetailPage from './pages/BusinessDetailPage';
-
-// User Dashboard Layout & Pages
 import UserDashboardLayout from './components/dashboard/UserDashboardLayout';
-import UserDashboardOverview from './pages/dashboard/UserDashboardOverview';
-import UserProfilePage from './pages/dashboard/UserProfilePage';
-import UserBusinessesPage from './pages/dashboard/UserBusinessesPage';
-import UserTransactionsPage from './pages/dashboard/UserTransactionsPage';
-import UserInvoicesPage from './pages/dashboard/UserInvoicesPage';
-
-// Admin Dashboard Layout & Pages
 import AdminLayout from './components/admin/AdminLayout';
-import AdminDashboardPage from './pages/admin/AdminDashboardPage';
-import AdminBusinessesPage from './pages/admin/AdminBusinessesPage';
-import AdminAddBusinessPage from './pages/admin/AdminAddBusinessPage';
-import AdminEditBusinessPage from './pages/admin/AdminEditBusinessPage';
-import AdminUsersPage from './pages/admin/AdminUsersPage';
-import AdminUserDetailPage from './pages/admin/AdminUserDetailPage';
-import AdminCategoriesPage from './pages/admin/AdminCategoriesPage';
-import AdminAnalyticsPage from './pages/admin/AdminAnalyticsPage';
-import AdminSettingsPage from './pages/admin/AdminSettingsPage';
 
-import { Sparkles, CheckCircle2 } from 'lucide-react';
+// Lazy-loaded Public Pages (split into on-demand chunks)
+const HomePage = lazy(() => import('./pages/HomePage'));
+const WhyBizMindPage = lazy(() => import('./pages/WhyBizMindPage'));
+const SolutionsPage = lazy(() => import('./pages/SolutionsPage'));
+const HowItWorksPage = lazy(() => import('./pages/HowItWorksPage'));
+const ExploreBusinessesPage = lazy(() => import('./pages/ExploreBusinessesPage'));
+const FeaturesPage = lazy(() => import('./pages/FeaturesPage'));
+const AiAdvisorPage = lazy(() => import('./pages/AiAdvisorPage'));
+const CalculatorPage = lazy(() => import('./pages/CalculatorPage'));
+const AuthPage = lazy(() => import('./pages/AuthPage'));
+const BusinessDetailPage = lazy(() => import('./pages/BusinessDetailPage'));
+
+// Lazy-loaded User Dashboard Pages
+const UserDashboardOverview = lazy(() => import('./pages/dashboard/UserDashboardOverview'));
+const UserProfilePage = lazy(() => import('./pages/dashboard/UserProfilePage'));
+const UserBusinessesPage = lazy(() => import('./pages/dashboard/UserBusinessesPage'));
+const UserTransactionsPage = lazy(() => import('./pages/dashboard/UserTransactionsPage'));
+const UserInvoicesPage = lazy(() => import('./pages/dashboard/UserInvoicesPage'));
+
+// Lazy-loaded Admin Dashboard Pages
+const AdminLoginPage = lazy(() => import('./pages/admin/AdminLoginPage'));
+const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
+const AdminBusinessesPage = lazy(() => import('./pages/admin/AdminBusinessesPage'));
+const AdminAddBusinessPage = lazy(() => import('./pages/admin/AdminAddBusinessPage'));
+const AdminEditBusinessPage = lazy(() => import('./pages/admin/AdminEditBusinessPage'));
+const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
+const AdminUserDetailPage = lazy(() => import('./pages/admin/AdminUserDetailPage'));
+const AdminCategoriesPage = lazy(() => import('./pages/admin/AdminCategoriesPage'));
+const AdminAnalyticsPage = lazy(() => import('./pages/admin/AdminAnalyticsPage'));
+const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'));
+
+import { Sparkles, CheckCircle2, Loader2 } from 'lucide-react';
+
+function PageLoader() {
+  return (
+    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-gray-500">
+      <Loader2 className="w-8 h-8 text-[#FF6B00] animate-spin" />
+      <span className="text-xs font-semibold uppercase tracking-wider">Loading view...</span>
+    </div>
+  );
+}
 
 /**
  * Public Site Layout wrapper with persistent top Navbar and Action Modal
@@ -243,7 +255,8 @@ export default function App() {
 
   return (
     <AuthProvider>
-      <Routes>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
         {/* ─── PUBLIC ROUTES ─────────────────────────────────────────── */}
         <Route
           path="/"
@@ -313,6 +326,7 @@ export default function App() {
         </Route>
 
         {/* ─── ADMIN DASHBOARD ROUTES ─────────────────────────────────── */}
+        <Route path="/admin/login" element={<AdminLoginPage />} />
         <Route
           path="/admin"
           element={
@@ -335,7 +349,8 @@ export default function App() {
 
         {/* ─── FALLBACK / CATCH-ALL ROUTE ────────────────────────────── */}
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     </AuthProvider>
   );
 }

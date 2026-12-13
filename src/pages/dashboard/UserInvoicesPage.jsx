@@ -21,18 +21,102 @@ import {
 import { invoiceService } from '../../services/invoice.service';
 import { businessService } from '../../services/business.service';
 
+const LOCAL_INVOICES_KEY = 'bizmind_offline_invoices';
+const DEFAULT_OFFLINE_BUSINESS = {
+  _id: 'local-biz-001',
+  name: 'Apex Consulting Studio (Demo)',
+  type: 'Consulting & Services',
+  isDefault: true,
+};
+
+const computeLocalStats = (list) => {
+  const now = new Date();
+  let totalBilled = 0;
+  let totalOutstanding = 0;
+  let totalPaid = 0;
+  let totalOverdue = 0;
+  let current = 0;
+  let days30to60 = 0;
+  let days60plus = 0;
+
+  list.forEach((inv) => {
+    if (inv.status !== 'cancelled') totalBilled += inv.total || 0;
+    if (inv.status === 'paid') {
+      totalPaid += inv.total || 0;
+    } else if (inv.status === 'sent' || inv.status === 'overdue') {
+      totalOutstanding += inv.total || 0;
+      const diffDays = Math.floor((now - new Date(inv.issueDate)) / (1000 * 60 * 60 * 24));
+      if (new Date(inv.dueDate) < now || inv.status === 'overdue') {
+        totalOverdue += inv.total || 0;
+      }
+      if (diffDays <= 30) current += inv.total || 0;
+      else if (diffDays <= 60) days30to60 += inv.total || 0;
+      else days60plus += inv.total || 0;
+    }
+  });
+
+  return {
+    totalBilled,
+    totalOutstanding,
+    totalPaid,
+    totalOverdue,
+    invoiceCount: list.length,
+    aging: { current, days30to60, days60plus },
+  };
+};
+
+const getLocalInvoices = () => {
+  try {
+    const raw = localStorage.getItem(LOCAL_INVOICES_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore storage errors
+  }
+  return [
+    {
+      _id: 'local-inv-001',
+      business: DEFAULT_OFFLINE_BUSINESS._id,
+      invoiceNumber: 'INV-2026-001',
+      clientName: 'Northstar Logistics LLC',
+      clientEmail: 'billing@northstar.example',
+      clientAddress: '450 Market St, Suite 300',
+      issueDate: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
+      dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      items: [{ description: 'Q4 Financial Advisory Retainer', quantity: 1, unitPrice: 2400, amount: 2400 }],
+      subtotal: 2400,
+      taxRate: 5,
+      taxAmount: 120,
+      discount: 0,
+      total: 2520,
+      status: 'sent',
+      paymentTerms: 'Net 15',
+      notes: 'Thank you for your business!',
+    },
+  ];
+};
+
+const saveLocalInvoices = (list) => {
+  try {
+    localStorage.setItem(LOCAL_INVOICES_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+};
+
 export default function UserInvoicesPage() {
   const [invoices, setInvoices] = useState([]);
   const [stats, setStats] = useState(null);
   const [businesses, setBusinesses] = useState([]);
   const [selectedBusinessId, setSelectedBusinessId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [offlineMode, setOfflineMode] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [toast, setToast] = useState(null);
 
   // Create Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [clientName, setClientName] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [clientAddress, setClientAddress] = useState('');
@@ -54,39 +138,84 @@ export default function UserInvoicesPage() {
     setTimeout(() => setToast(null), 4000);
   };
 
-  const loadData = async () => {
+  const loadInvoices = async (bizId = selectedBusinessId, status = statusFilter, isOffline = offlineMode) => {
+    if (!bizId) {
+      setInvoices([]);
+      setStats(null);
+      setLoading(false);
+      return;
+    }
+
+    if (isOffline) {
+      const all = getLocalInvoices();
+      const filtered = status === 'all' ? all : all.filter((inv) => inv.status === status);
+      setInvoices(filtered);
+      setStats(computeLocalStats(all));
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
-      const bizRes = await businessService.getMyBusinesses();
-      const list = bizRes?.businesses || [];
-      setBusinesses(list);
-
-      const targetBiz = selectedBusinessId || (list.find((b) => b.isDefault)?._id) || (list[0]?._id) || '';
-      if (!selectedBusinessId && targetBiz) {
-        setSelectedBusinessId(targetBiz);
-      }
-
-      if (targetBiz) {
-        const [invRes, statRes] = await Promise.all([
-          invoiceService.getInvoices({ businessId: targetBiz, status: statusFilter === 'all' ? undefined : statusFilter }),
-          invoiceService.getInvoiceStats(targetBiz).catch(() => null),
-        ]);
-        setInvoices(invRes?.invoices || []);
-        setStats(statRes);
-      } else {
-        setInvoices([]);
-        setStats(null);
-      }
+      const [invRes, statRes] = await Promise.all([
+        invoiceService.getInvoices({
+          businessId: bizId,
+          ...(status !== 'all' ? { status } : {}),
+        }),
+        invoiceService.getInvoiceStats(bizId).catch(() => null),
+      ]);
+      setInvoices(invRes?.invoices || []);
+      setStats(statRes);
     } catch (err) {
-      console.error(err);
+      console.warn('Invoice API unavailable, switching to local preview mode:', err.message);
+      setOfflineMode(true);
+      const all = getLocalInvoices();
+      const filtered = status === 'all' ? all : all.filter((inv) => inv.status === status);
+      setInvoices(filtered);
+      setStats(computeLocalStats(all));
     } finally {
       setLoading(false);
     }
   };
 
+  // Load businesses once on mount
   useEffect(() => {
-    loadData();
-  }, [selectedBusinessId, statusFilter]);
+    let active = true;
+    const initBusinesses = async () => {
+      setLoading(true);
+      try {
+        const bizRes = await businessService.getMyBusinesses();
+        if (!active) return;
+        const list = bizRes?.businesses || [];
+        if (list.length > 0) {
+          setBusinesses(list);
+          setOfflineMode(false);
+          const defaultBiz = list.find((b) => b.isDefault)?._id || list[0]?._id || '';
+          setSelectedBusinessId(defaultBiz);
+        } else {
+          // No businesses returned yet — allow local preview workspace or user can create a business
+          setBusinesses([DEFAULT_OFFLINE_BUSINESS]);
+          setOfflineMode(true);
+          setSelectedBusinessId(DEFAULT_OFFLINE_BUSINESS._id);
+        }
+      } catch (err) {
+        console.warn('Businesses API unavailable, using local preview business:', err.message);
+        if (!active) return;
+        setBusinesses([DEFAULT_OFFLINE_BUSINESS]);
+        setOfflineMode(true);
+        setSelectedBusinessId(DEFAULT_OFFLINE_BUSINESS._id);
+      }
+    };
+    initBusinesses();
+    return () => { active = false; };
+  }, []);
+
+  // Load invoices whenever selected business or status filter changes
+  useEffect(() => {
+    if (selectedBusinessId) {
+      loadInvoices(selectedBusinessId, statusFilter, offlineMode);
+    }
+  }, [selectedBusinessId, statusFilter, offlineMode]);
 
   // Dynamic Item Row helpers
   const addItemRow = () => {
@@ -110,41 +239,99 @@ export default function UserInvoicesPage() {
 
   const handleCreateInvoice = async (e) => {
     e.preventDefault();
-    if (!selectedBusinessId) {
-      showToast('Please establish a business profile first.');
-      return;
-    }
+    setModalError('');
+
     if (!clientName.trim()) {
-      showToast('Client name is required.');
+      setModalError('Client name is required.');
       return;
     }
 
+    const bizId = selectedBusinessId || businesses[0]?._id || DEFAULT_OFFLINE_BUSINESS._id;
     setCreating(true);
-    try {
-      await invoiceService.createInvoice({
-        businessId: selectedBusinessId,
+
+    const createLocally = () => {
+      const existing = getLocalInvoices();
+      const processedItems = items.map((it) => {
+        const qty = Math.max(1, Number(it.quantity) || 1);
+        const price = Math.max(0, Number(it.unitPrice) || 0);
+        return {
+          description: it.description || 'Professional Services',
+          quantity: qty,
+          unitPrice: price,
+          amount: parseFloat((qty * price).toFixed(2)),
+        };
+      });
+      const sub = processedItems.reduce((acc, it) => acc + it.amount, 0);
+      const taxAmt = parseFloat(((sub * (Number(taxRate) || 0)) / 100).toFixed(2));
+      const totalAmt = parseFloat(Math.max(0, sub + taxAmt - (Number(discount) || 0)).toFixed(2));
+      const newInv = {
+        _id: `local-inv-${Date.now()}`,
+        business: bizId,
+        invoiceNumber: `INV-${new Date().getFullYear()}-${String(existing.length + 1).padStart(3, '0')}`,
         clientName: clientName.trim(),
         clientEmail: clientEmail.trim(),
         clientAddress: clientAddress.trim(),
-        issueDate,
-        dueDate,
-        paymentTerms,
+        issueDate: issueDate ? new Date(issueDate).toISOString() : new Date().toISOString(),
+        dueDate: dueDate ? new Date(dueDate).toISOString() : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString(),
+        items: processedItems,
+        subtotal: sub,
         taxRate: Number(taxRate) || 0,
+        taxAmount: taxAmt,
         discount: Number(discount) || 0,
+        total: totalAmt,
         notes,
-        items,
+        paymentTerms,
         status: 'sent',
-      });
+      };
+      const updated = [newInv, ...existing];
+      saveLocalInvoices(updated);
+      setOfflineMode(true);
+      return updated;
+    };
+
+    try {
+      if (offlineMode) {
+        createLocally();
+      } else {
+        await invoiceService.createInvoice({
+          businessId: bizId,
+          clientName: clientName.trim(),
+          clientEmail: clientEmail.trim(),
+          clientAddress: clientAddress.trim(),
+          issueDate,
+          dueDate,
+          paymentTerms,
+          taxRate: Number(taxRate) || 0,
+          discount: Number(discount) || 0,
+          notes,
+          items,
+          status: 'sent',
+        });
+      }
 
       showToast('Invoice created and sent!');
       setShowCreateModal(false);
+      setModalError('');
       setClientName('');
       setClientEmail('');
       setClientAddress('');
       setItems([{ description: 'Professional Services', quantity: 1, unitPrice: 500 }]);
-      loadData();
+      loadInvoices(bizId, statusFilter, offlineMode);
     } catch (err) {
-      showToast(err.message || 'Failed to create invoice.');
+      // If backend is unreachable (e.g. offline/Vercel static preview), save locally instead of failing silently
+      if (err.isApiUnavailable || !err.status || err.status >= 500) {
+        createLocally();
+        showToast('Invoice generated in Local Preview Mode!');
+        setShowCreateModal(false);
+        setModalError('');
+        setClientName('');
+        setClientEmail('');
+        setClientAddress('');
+        setItems([{ description: 'Professional Services', quantity: 1, unitPrice: 500 }]);
+        loadInvoices(bizId, statusFilter, true);
+      } else {
+        setModalError(err.message || 'Failed to create invoice.');
+      }
     } finally {
       setCreating(false);
     }
@@ -152,9 +339,18 @@ export default function UserInvoicesPage() {
 
   const handleMarkAsPaid = async (inv) => {
     try {
+      if (offlineMode) {
+        const updated = getLocalInvoices().map((item) =>
+          item._id === inv._id ? { ...item, status: 'paid', paidAt: new Date().toISOString() } : item
+        );
+        saveLocalInvoices(updated);
+        showToast(`Invoice ${inv.invoiceNumber} marked as paid!`);
+        loadInvoices(selectedBusinessId, statusFilter, true);
+        return;
+      }
       await invoiceService.markAsPaid(inv._id);
       showToast(`Invoice ${inv.invoiceNumber} marked as paid! Revenue auto-logged to Ledger.`);
-      loadData();
+      loadInvoices();
     } catch (err) {
       showToast(err.message || 'Failed to mark invoice as paid.');
     }
@@ -163,9 +359,16 @@ export default function UserInvoicesPage() {
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this invoice?')) return;
     try {
+      if (offlineMode) {
+        const updated = getLocalInvoices().filter((item) => item._id !== id);
+        saveLocalInvoices(updated);
+        showToast('Invoice removed.');
+        loadInvoices(selectedBusinessId, statusFilter, true);
+        return;
+      }
       await invoiceService.deleteInvoice(id);
       showToast('Invoice removed.');
-      loadData();
+      loadInvoices();
     } catch (err) {
       showToast(err.message || 'Failed to delete invoice.');
     }
@@ -195,14 +398,19 @@ export default function UserInvoicesPage() {
 
         <button
           type="button"
-          disabled={businesses.length === 0}
-          onClick={() => setShowCreateModal(true)}
-          className="inline-flex items-center gap-2 py-2.5 px-4 bg-[#FF6B00] hover:bg-[#E05300] text-white font-bold text-xs rounded-xl shadow-md shadow-[#FF6B00]/20 transition-all cursor-pointer disabled:opacity-40 self-start sm:self-auto"
+          onClick={() => { setModalError(''); setShowCreateModal(true); }}
+          className="inline-flex items-center gap-2 py-2.5 px-4 bg-[#FF6B00] hover:bg-[#E05300] text-white font-bold text-xs rounded-xl shadow-md shadow-[#FF6B00]/20 transition-all cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>New Invoice</span>
         </button>
       </div>
+
+      {offlineMode && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 flex items-center justify-between gap-2">
+          <span>Offline / Local Preview Mode active — invoices are saved in your browser until backend & MongoDB are connected.</span>
+        </div>
+      )}
 
       {/* A/R Financial Metrics Overview */}
       {stats && (
@@ -426,10 +634,21 @@ export default function UserInvoicesPage() {
                 <h3 className="text-base font-bold text-[#0D0D0D]">Create Client Invoice</h3>
                 <p className="text-[11px] text-gray-500">Auto-calculates taxes, discounts, and terms</p>
               </div>
-              <button onClick={() => setShowCreateModal(false)} className="text-gray-400 hover:text-gray-600">
+              <button
+                type="button"
+                onClick={() => { setShowCreateModal(false); setModalError(''); }}
+                className="text-gray-400 hover:text-gray-600 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {modalError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+                <span>{modalError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleCreateInvoice} className="space-y-4 text-xs">
               {/* Client Info Grid */}
@@ -612,8 +831,8 @@ export default function UserInvoicesPage() {
               <div className="pt-2 flex items-center justify-end gap-3 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="py-2 px-4 rounded-xl font-bold text-gray-600 hover:bg-gray-100 transition-colors"
+                  onClick={() => { setShowCreateModal(false); setModalError(''); }}
+                  className="py-2 px-4 rounded-xl font-bold text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>

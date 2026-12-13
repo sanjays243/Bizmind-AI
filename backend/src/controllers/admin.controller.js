@@ -4,6 +4,18 @@ const Business = require('../models/Business');
 const AuditLog = require('../models/AuditLog');
 const Category = require('../models/Category');
 const slugify = require('slugify');
+const {
+  listDevUsers,
+  findUserById: findDevUserById,
+  sanitizeUser: sanitizeDevUser,
+  updateDevUserStatus,
+  updateDevUserRole,
+  getAllDevUsers,
+  getUsageStats,
+  getUserGrowth,
+  getCategoryDistribution,
+  getActivityLogs: getDevActivityLogs,
+} = require('../seed/devUsersStore');
 
 // Helper to log administrative audit trail
 const logAuditEvent = async (req, action, resourceType, resourceId, resourceName, details) => {
@@ -50,15 +62,21 @@ const generateSlug = async (name) => {
 exports.getDashboardSummary = async (req, res, next) => {
   try {
     if (mongoose.connection.readyState !== 1) {
+      const devUsers = getAllDevUsers();
+      const usageStats = getUsageStats();
+      const devLogs = getDevActivityLogs({ page: 1, limit: 8 }).logs;
       return res.json({
         success: true,
         data: {
           summary: {
-            totalUsers: 142,
+            totalUsers: usageStats.totalUsers,
             totalBusinessIdeas: 18,
-            totalBusinessCategories: 5,
-            totalActiveBusinesses: 14,
-            newUsersThisMonth: 28,
+            totalBusinessCategories: 6,
+            totalActiveBusinesses: devUsers.reduce((sum, u) => sum + (u.businessesOwned || 0), 0) || 3,
+            newUsersThisMonth: usageStats.totalUsers,
+            totalLogins: usageStats.totalLogins,
+            activeWebsiteUsers: usageStats.activeWebsiteUsers,
+            activeTodayUsers: usageStats.activeTodayUsers,
           },
           recentlyAddedBusinesses: [
             {
@@ -98,24 +116,15 @@ exports.getDashboardSummary = async (req, res, next) => {
               createdAt: new Date(Date.now() - 172800000).toISOString()
             }
           ],
-          recentActivity: [
+          recentActivity: devLogs.length > 0 ? devLogs : [
             {
               _id: 'act1',
-              adminEmail: 'admin@bizmind.ai',
-              adminName: 'BizMind Administrator',
-              action: 'create',
-              resourceType: 'business',
-              resourceName: 'Eco-Friendly Ghost Kitchen Network',
+              adminEmail: 'system@bizmind.ai',
+              adminName: 'BizMind System',
+              action: 'SYSTEM_READY',
+              resourceType: 'platform',
+              resourceName: 'Waiting for user registrations and logins',
               createdAt: new Date().toISOString()
-            },
-            {
-              _id: 'act2',
-              adminEmail: 'admin@bizmind.ai',
-              adminName: 'BizMind Administrator',
-              action: 'publish',
-              resourceType: 'business',
-              resourceName: 'B2B Micro-SaaS Billing Engine',
-              createdAt: new Date(Date.now() - 3600000).toISOString()
             }
           ]
         }
@@ -124,6 +133,7 @@ exports.getDashboardSummary = async (req, res, next) => {
 
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     const [
       totalUsers,
@@ -133,6 +143,9 @@ exports.getDashboardSummary = async (req, res, next) => {
       categoriesCount,
       recentlyAddedBusinesses,
       recentActivity,
+      loginAgg,
+      activeWebsiteUsers,
+      activeTodayUsers,
     ] = await Promise.all([
       User.countDocuments({ role: 'user' }),
       Business.countDocuments({ status: { $in: ['published', 'draft'] } }),
@@ -147,6 +160,12 @@ exports.getDashboardSummary = async (req, res, next) => {
         .sort({ createdAt: -1 })
         .limit(8)
         .select('adminEmail adminName action resourceType resourceName details createdAt'),
+      User.aggregate([
+        { $match: { role: 'user' } },
+        { $group: { _id: null, totalLogins: { $sum: { $ifNull: ['$loginCount', 0] } } } },
+      ]),
+      User.countDocuments({ role: 'user', loginCount: { $gt: 0 } }),
+      User.countDocuments({ role: 'user', lastLogin: { $gte: oneDayAgo } }),
     ]);
 
     res.json({
@@ -158,6 +177,9 @@ exports.getDashboardSummary = async (req, res, next) => {
           totalBusinessCategories: categoriesCount.length,
           totalActiveBusinesses,
           newUsersThisMonth,
+          totalLogins: loginAgg[0]?.totalLogins || 0,
+          activeWebsiteUsers,
+          activeTodayUsers,
         },
         recentlyAddedBusinesses,
         recentActivity,
@@ -173,52 +195,79 @@ exports.getDashboardSummary = async (req, res, next) => {
 exports.getUserGrowthAnalytics = async (req, res, next) => {
   try {
     const months = parseInt(req.query.months) || 6;
-    const startDate = new Date();
-    startDate.setMonth(startDate.getMonth() - (months - 1));
-    startDate.setDate(1);
-    startDate.setHours(0, 0, 0, 0);
 
-    const growth = await User.aggregate([
-      {
-        $match: {
-          createdAt: { $gte: startDate },
+    if (mongoose.connection.readyState !== 1) {
+      return res.json({
+        success: true,
+        data: {
+          growth: getUserGrowth(months),
+          usageStats: getUsageStats(),
         },
-      },
-      {
-        $group: {
-          _id: {
-            year: { $year: '$createdAt' },
-            month: { $month: '$createdAt' },
+      });
+    }
+
+    const now = new Date();
+    const startDate = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+
+    const [growth, totalUsers, loginAgg, activeWebsiteUsers, activeTodayUsers] = await Promise.all([
+      User.aggregate([
+        {
+          $match: {
+            role: 'user',
+            createdAt: { $gte: startDate },
           },
-          count: { $sum: 1 },
         },
-      },
-      {
-        $sort: {
-          '_id.year': 1,
-          '_id.month': 1,
+        {
+          $group: {
+            _id: {
+              year: { $year: '$createdAt' },
+              month: { $month: '$createdAt' },
+            },
+            count: { $sum: 1 },
+            logins: { $sum: { $ifNull: ['$loginCount', 0] } },
+          },
         },
-      },
+      ]),
+      User.countDocuments({ role: 'user' }),
+      User.aggregate([
+        { $match: { role: 'user' } },
+        { $group: { _id: null, totalLogins: { $sum: { $ifNull: ['$loginCount', 0] } } } },
+      ]),
+      User.countDocuments({ role: 'user', loginCount: { $gt: 0 } }),
+      User.countDocuments({ role: 'user', lastLogin: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } }),
     ]);
 
-    // Format for easy charting in Recharts
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const formatted = growth.map(item => ({
-      period: `${monthNames[item._id.month - 1]} ${item._id.year}`,
-      users: item.count,
-    }));
+    const growthMap = {};
+    growth.forEach((item) => {
+      growthMap[`${item._id.year}-${item._id.month}`] = {
+        users: item.count,
+        logins: item.logins || 0,
+      };
+    });
+
+    const formatted = [];
+    for (let i = months - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${d.getMonth() + 1}`;
+      const match = growthMap[key] || { users: 0, logins: 0 };
+      formatted.push({
+        period: `${monthNames[d.getMonth()]} ${d.getFullYear()}`,
+        users: match.users,
+        logins: match.logins,
+      });
+    }
 
     res.json({
       success: true,
       data: {
-        growth: formatted.length > 0 ? formatted : [
-          { period: 'May 2026', users: 12 },
-          { period: 'Jun 2026', users: 24 },
-          { period: 'Jul 2026', users: 38 },
-          { period: 'Aug 2026', users: 55 },
-          { period: 'Sep 2026', users: 82 },
-          { period: 'Oct 2026', users: 110 },
-        ],
+        growth: formatted,
+        usageStats: {
+          totalUsers,
+          totalLogins: loginAgg[0]?.totalLogins || 0,
+          activeWebsiteUsers,
+          activeTodayUsers,
+        },
       },
     });
   } catch (err) {
@@ -230,6 +279,13 @@ exports.getUserGrowthAnalytics = async (req, res, next) => {
 // @route GET /api/admin/analytics/business-categories
 exports.getBusinessCategoryAnalytics = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.json({
+        success: true,
+        data: { categories: getCategoryDistribution() },
+      });
+    }
+
     const categories = await Business.aggregate([
       { $match: { status: { $ne: 'archived' } } },
       {
@@ -252,7 +308,7 @@ exports.getBusinessCategoryAnalytics = async (req, res, next) => {
 
     res.json({
       success: true,
-      data: { categories: formatted },
+      data: { categories: formatted.length > 0 ? formatted : getCategoryDistribution() },
     });
   } catch (err) {
     next(err);
@@ -265,6 +321,14 @@ exports.getActivityLogs = async (req, res, next) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 20;
+
+    if (mongoose.connection.readyState !== 1) {
+      return res.json({
+        success: true,
+        data: getDevActivityLogs({ page, limit }),
+      });
+    }
+
     const skip = (page - 1) * limit;
 
     const query = {};
@@ -612,6 +676,18 @@ exports.getAdminUsers = async (req, res, next) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
+
+    if (mongoose.connection.readyState !== 1) {
+      const result = listDevUsers({
+        search: req.query.search,
+        role: req.query.role,
+        status: req.query.status,
+        page,
+        limit,
+      });
+      return res.json({ success: true, data: result });
+    }
+
     const skip = (page - 1) * limit;
 
     const query = {};
@@ -682,6 +758,23 @@ exports.getAdminUsers = async (req, res, next) => {
 // @route GET /api/admin/users/:id
 exports.getAdminUserById = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      const devUser = sanitizeDevUser(findDevUserById(req.params.id));
+      if (!devUser) {
+        return res.status(404).json({ success: false, message: 'User not found.' });
+      }
+      return res.json({
+        success: true,
+        data: {
+          user: devUser,
+          businesses: devUser.businessProfile?.businessName
+            ? [{ _id: `biz-${devUser._id}`, name: devUser.businessProfile.businessName, type: devUser.businessProfile.industry, createdAt: devUser.createdAt }]
+            : [],
+          activity: [],
+        },
+      });
+    }
+
     const user = await User.findById(req.params.id).select('-password -refreshToken');
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found.' });
@@ -724,6 +817,23 @@ exports.updateUserStatus = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: 'Security Violation: You cannot deactivate your own administrative account.',
+      });
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      const targetDev = findDevUserById(targetUserId);
+      if (!targetDev) return res.status(404).json({ success: false, message: 'User not found.' });
+      if (targetDev.role === 'admin' && !isActive) {
+        const activeAdmins = getAllDevUsers().filter((u) => u.role === 'admin' && u.isActive);
+        if (activeAdmins.length <= 1) {
+          return res.status(400).json({ success: false, message: 'Security Safeguard: Cannot deactivate the last remaining active administrator.' });
+        }
+      }
+      const updatedDev = updateDevUserStatus(targetUserId, isActive);
+      return res.json({
+        success: true,
+        message: `Account for ${updatedDev.email} has been ${isActive ? 'activated' : 'deactivated'}.`,
+        data: { user: updatedDev },
       });
     }
 
@@ -770,6 +880,23 @@ exports.updateUserRole = async (req, res, next) => {
 
     if (!['user', 'admin'].includes(role)) {
       return res.status(400).json({ success: false, message: 'Role must be either "user" or "admin".' });
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      const targetDev = findDevUserById(targetUserId);
+      if (!targetDev) return res.status(404).json({ success: false, message: 'User not found.' });
+      if (req.user._id.toString() === targetUserId && role !== 'admin') {
+        const activeAdmins = getAllDevUsers().filter((u) => u.role === 'admin' && u.isActive);
+        if (activeAdmins.length <= 1) {
+          return res.status(400).json({ success: false, message: 'Security Safeguard: You cannot revoke your own administrator role as you are the sole administrator.' });
+        }
+      }
+      const updatedDev = updateDevUserRole(targetUserId, role);
+      return res.json({
+        success: true,
+        message: `User ${updatedDev.email} role updated to "${role}".`,
+        data: { user: updatedDev },
+      });
     }
 
     const targetUser = await User.findById(targetUserId);
