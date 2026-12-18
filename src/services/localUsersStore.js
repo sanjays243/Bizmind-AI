@@ -6,6 +6,76 @@
 
 const STORAGE_KEY = 'bizmind_registered_users_v2';
 const ACTIVITY_KEY = 'bizmind_local_activity_v2';
+const CATALOG_KEY = 'bizmind_local_catalog_v1';
+
+const SEEDED_CATALOG = [
+  {
+    _id: '650000000000000000000010',
+    name: 'Eco-Friendly Ghost Kitchen Network',
+    slug: 'eco-friendly-ghost-kitchen-network',
+    category: 'Food & Beverage',
+    shortDescription: 'Delivery-only sustainable multi-brand kitchen operating from low-rent commercial hubs.',
+    investmentMin: 45000,
+    investmentMax: 95000,
+    estimatedOperatingProfit: 10500,
+    difficulty: 'Moderate',
+    riskLevel: 'Medium',
+    status: 'published',
+    isFeatured: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    _id: '650000000000000000000011',
+    name: 'B2B Micro-SaaS Billing Engine',
+    slug: 'b2b-micro-saas-billing-engine',
+    category: 'Technology & Software',
+    shortDescription: 'Automated recurring invoicing and dunning software tailored for niche service agencies.',
+    investmentMin: 15000,
+    investmentMax: 40000,
+    estimatedOperatingProfit: 14500,
+    difficulty: 'Advanced',
+    riskLevel: 'Low',
+    status: 'published',
+    isFeatured: false,
+    createdAt: new Date(Date.now() - 86400000).toISOString(),
+  },
+  {
+    _id: '650000000000000000000012',
+    name: 'Solar Panel Maintenance Fleet',
+    slug: 'solar-panel-maintenance-fleet',
+    category: 'Green Energy & CleanTech',
+    shortDescription: 'Scheduled cleaning, inspection, and inverter diagnostics for residential and commercial rooftops.',
+    investmentMin: 35000,
+    investmentMax: 80000,
+    estimatedOperatingProfit: 10500,
+    difficulty: 'Moderate',
+    riskLevel: 'Low',
+    status: 'draft',
+    isFeatured: false,
+    createdAt: new Date(Date.now() - 172800000).toISOString(),
+  },
+];
+
+const readCatalog = () => {
+  try {
+    const raw = localStorage.getItem(CATALOG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [...SEEDED_CATALOG];
+};
+
+const writeCatalog = (items) => {
+  try {
+    localStorage.setItem(CATALOG_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+};
 
 const readActivity = () => {
   try {
@@ -295,21 +365,104 @@ export const localUsersStore = {
     };
   },
 
+  listBusinesses({ search = '', category = 'All', status = 'all', page = 1, limit = 10 } = {}) {
+    let filtered = readCatalog().filter((b) => b.status !== 'archived');
+    if (status && status !== 'all') filtered = filtered.filter((b) => b.status === status);
+    if (category && category !== 'All') filtered = filtered.filter((b) => b.category === category);
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      filtered = filtered.filter((b) => b.name.toLowerCase().includes(q) || (b.category || '').toLowerCase().includes(q));
+    }
+    const total = filtered.length;
+    const p = Math.max(1, parseInt(page, 10) || 1);
+    const l = Math.max(1, parseInt(limit, 10) || 10);
+    const start = (p - 1) * l;
+    return {
+      businesses: filtered.slice(start, start + l),
+      pagination: { page: p, limit: l, total, pages: Math.ceil(total / l) || 1 },
+    };
+  },
+
+  getBusinessById(id) {
+    const biz = readCatalog().find((b) => b._id === id);
+    if (!biz) throw new Error('Business idea not found.');
+    return { business: biz };
+  },
+
+  createBusiness(payload) {
+    const items = readCatalog();
+    const slug = (payload.name || 'business')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    const record = {
+      ...payload,
+      _id: `local-biz-${Date.now()}`,
+      slug: `${slug}-${Date.now().toString(36)}`,
+      status: payload.status === 'draft' ? 'draft' : 'published',
+      createdAt: new Date().toISOString(),
+    };
+    const updated = [record, ...items];
+    writeCatalog(updated);
+    writeActivity({
+      action: 'CREATE_BUSINESS',
+      resourceType: 'business',
+      resourceId: record._id,
+      resourceName: record.name,
+      adminEmail: 'admin@bizmind.ai',
+    });
+    return { business: record };
+  },
+
+  updateBusiness(id, payload) {
+    const items = readCatalog();
+    const idx = items.findIndex((b) => b._id === id);
+    if (idx === -1) throw new Error('Business idea not found.');
+    items[idx] = { ...items[idx], ...payload, updatedAt: new Date().toISOString() };
+    writeCatalog(items);
+    return { business: items[idx] };
+  },
+
+  deleteBusiness(id) {
+    const items = readCatalog().filter((b) => b._id !== id);
+    writeCatalog(items);
+    return { success: true };
+  },
+
+  listCategories() {
+    const items = readCatalog().filter((b) => b.status !== 'archived');
+    const map = {};
+    items.forEach((b) => {
+      if (!map[b.category]) map[b.category] = { total: 0, published: 0 };
+      map[b.category].total += 1;
+      if (b.status === 'published') map[b.category].published += 1;
+    });
+    return {
+      categories: Object.entries(map).map(([name, c]) => ({
+        name,
+        slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        count: c.total,
+        publishedCount: c.published,
+      })),
+    };
+  },
+
   getSummaryStats() {
     const users = readStore();
     const usage = this.getUsageStats();
+    const catalog = readCatalog().filter((b) => b.status !== 'archived');
     return {
       summary: {
         totalUsers: usage.totalUsers,
-        totalBusinessIdeas: 18,
-        totalBusinessCategories: 6,
-        totalActiveBusinesses: users.reduce((sum, u) => sum + (u.businessesOwned || 0), 0) || 3,
+        totalBusinessIdeas: catalog.length,
+        totalBusinessCategories: this.listCategories().categories.length,
+        totalActiveBusinesses: catalog.filter((b) => b.status === 'published').length,
         newUsersThisMonth: usage.totalUsers,
         totalLogins: usage.totalLogins,
         activeWebsiteUsers: usage.activeWebsiteUsers,
         activeTodayUsers: usage.activeTodayUsers,
       },
-      recentlyAddedBusinesses: [],
+      recentlyAddedBusinesses: catalog.slice(0, 5),
       recentActivity: readActivity().slice(0, 8),
     };
   },

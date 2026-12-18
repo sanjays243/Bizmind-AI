@@ -2,6 +2,11 @@ const mongoose = require('mongoose');
 const Business = require('../models/Business');
 const Transaction = require('../models/Transaction');
 const slugify = require('slugify');
+const {
+  listDevBusinesses,
+  findDevBusinessBySlug,
+  listDevCategories,
+} = require('../seed/devCatalogStore');
 
 const generateSlug = async (name) => {
   let base = slugify(name, { lower: true, strict: true, trim: true });
@@ -25,6 +30,27 @@ exports.getPublicBusinesses = async (req, res, next) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 100; // fetch all or paginate
+
+    if (mongoose.connection.readyState !== 1) {
+      const result = listDevBusinesses({
+        search: req.query.search,
+        category: req.query.category,
+        sortBy: req.query.sortBy,
+        page,
+        limit,
+        publicOnly: true,
+      });
+      return res.json({
+        success: true,
+        data: {
+          count: result.businesses.length,
+          total: result.pagination.total,
+          businesses: result.businesses,
+          pagination: result.pagination,
+        },
+      });
+    }
+
     const skip = (page - 1) * limit;
 
     // Strictly published and active only (exclude drafts & archived)
@@ -109,6 +135,17 @@ exports.getPublicBusinesses = async (req, res, next) => {
 // @route GET /api/businesses/:slug
 exports.getPublicBusinessBySlug = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      const devBiz = findDevBusinessBySlug(req.params.slug);
+      if (!devBiz) {
+        return res.status(404).json({
+          success: false,
+          message: `Business idea with slug "${req.params.slug}" not found or not published.`,
+        });
+      }
+      return res.json({ success: true, data: { business: devBiz } });
+    }
+
     const business = await Business.findOne({
       slug: req.params.slug,
       status: 'published',
@@ -135,6 +172,11 @@ exports.getPublicBusinessBySlug = async (req, res, next) => {
 // @route GET /api/businesses/categories
 exports.getPublicCategories = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      const categories = listDevCategories().map((c) => ({ name: c.name, count: c.publishedCount }));
+      return res.json({ success: true, data: { categories } });
+    }
+
     const agg = await Business.aggregate([
       { $match: { status: 'published', isActive: true } },
       { $group: { _id: '$category', count: { $sum: 1 } } },

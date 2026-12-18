@@ -49,45 +49,75 @@ export const adminService = {
 
   // 3. Business Management
   async getBusinesses(params = {}) {
-    const query = new URLSearchParams(params).toString();
-    const res = await apiRequest(`/admin/businesses?${query}`);
-    return res.data;
+    try {
+      const query = new URLSearchParams(params).toString();
+      const res = await apiRequest(`/admin/businesses?${query}`);
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.listBusinesses(params);
+    }
   },
 
   async getBusinessById(id) {
-    const res = await apiRequest(`/admin/businesses/${id}`);
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/businesses/${id}`);
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.getBusinessById(id);
+    }
   },
 
   async createBusiness(businessData) {
-    const res = await apiRequest('/admin/businesses', {
-      method: 'POST',
-      body: businessData,
-    });
-    return res.data;
+    try {
+      const res = await apiRequest('/admin/businesses', {
+        method: 'POST',
+        body: businessData,
+      });
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.createBusiness(businessData);
+    }
   },
 
   async updateBusiness(id, businessData) {
-    const res = await apiRequest(`/admin/businesses/${id}`, {
-      method: 'PUT',
-      body: businessData,
-    });
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/businesses/${id}`, {
+        method: 'PUT',
+        body: businessData,
+      });
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.updateBusiness(id, businessData);
+    }
   },
 
   async updateBusinessStatus(id, { status, isFeatured }) {
-    const res = await apiRequest(`/admin/businesses/${id}/status`, {
-      method: 'PATCH',
-      body: { status, isFeatured },
-    });
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/businesses/${id}/status`, {
+        method: 'PATCH',
+        body: { status, isFeatured },
+      });
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.updateBusiness(id, { status, isFeatured });
+    }
   },
 
   async deleteBusiness(id) {
-    const res = await apiRequest(`/admin/businesses/${id}`, {
-      method: 'DELETE',
-    });
-    return res.data;
+    try {
+      const res = await apiRequest(`/admin/businesses/${id}`, {
+        method: 'DELETE',
+      });
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.deleteBusiness(id);
+    }
   },
 
   // 4. User Management
@@ -140,15 +170,25 @@ export const adminService = {
 
   // 5. Categories Management
   async getCategories() {
-    const res = await apiRequest('/admin/categories');
-    return res.data;
+    try {
+      const res = await apiRequest('/admin/categories');
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return localUsersStore.listCategories();
+    }
   },
 
   async createCategory(categoryData) {
-    const res = await apiRequest('/admin/categories', {
-      method: 'POST',
-      body: categoryData,
-    });
-    return res.data;
+    try {
+      const res = await apiRequest('/admin/categories', {
+        method: 'POST',
+        body: categoryData,
+      });
+      return res.data;
+    } catch (err) {
+      if (!isOfflineApiError(err)) throw err;
+      return { category: { _id: `cat-${Date.now()}`, ...categoryData } };
+    }
   },
 };

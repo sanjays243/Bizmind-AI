@@ -16,6 +16,15 @@ const {
   getCategoryDistribution,
   getActivityLogs: getDevActivityLogs,
 } = require('../seed/devUsersStore');
+const {
+  listDevBusinesses,
+  findDevBusinessById,
+  createDevBusiness,
+  updateDevBusiness,
+  deleteDevBusiness,
+  listDevCategories,
+  createDevCategory,
+} = require('../seed/devCatalogStore');
 
 // Helper to log administrative audit trail
 const logAuditEvent = async (req, action, resourceType, resourceId, resourceName, details) => {
@@ -65,57 +74,23 @@ exports.getDashboardSummary = async (req, res, next) => {
       const devUsers = getAllDevUsers();
       const usageStats = getUsageStats();
       const devLogs = getDevActivityLogs({ page: 1, limit: 8 }).logs;
+      const devCatalog = listDevBusinesses({ page: 1, limit: 5 }).businesses;
+      const allDevBiz = listDevBusinesses({ page: 1, limit: 100 }).businesses;
+      const devCats = listDevCategories();
       return res.json({
         success: true,
         data: {
           summary: {
             totalUsers: usageStats.totalUsers,
-            totalBusinessIdeas: 18,
-            totalBusinessCategories: 6,
-            totalActiveBusinesses: devUsers.reduce((sum, u) => sum + (u.businessesOwned || 0), 0) || 3,
+            totalBusinessIdeas: allDevBiz.length,
+            totalBusinessCategories: devCats.length,
+            totalActiveBusinesses: allDevBiz.filter((b) => b.status === 'published').length,
             newUsersThisMonth: usageStats.totalUsers,
             totalLogins: usageStats.totalLogins,
             activeWebsiteUsers: usageStats.activeWebsiteUsers,
             activeTodayUsers: usageStats.activeTodayUsers,
           },
-          recentlyAddedBusinesses: [
-            {
-              _id: '650000000000000000000010',
-              name: 'Eco-Friendly Ghost Kitchen Network',
-              slug: 'eco-friendly-ghost-kitchen-network',
-              category: 'Food & Beverage',
-              status: 'published',
-              investmentMin: 45000,
-              investmentMax: 95000,
-              difficulty: 'Moderate',
-              riskLevel: 'Medium',
-              createdAt: new Date().toISOString()
-            },
-            {
-              _id: '650000000000000000000011',
-              name: 'B2B Micro-SaaS Billing Engine',
-              slug: 'b2b-micro-saas-billing-engine',
-              category: 'Technology & Software',
-              status: 'published',
-              investmentMin: 15000,
-              investmentMax: 40000,
-              difficulty: 'Advanced',
-              riskLevel: 'Low',
-              createdAt: new Date(Date.now() - 86400000).toISOString()
-            },
-            {
-              _id: '650000000000000000000012',
-              name: 'Solar Panel Maintenance Fleet',
-              slug: 'solar-panel-maintenance-fleet',
-              category: 'Green Energy & CleanTech',
-              status: 'draft',
-              investmentMin: 35000,
-              investmentMax: 80000,
-              difficulty: 'Moderate',
-              riskLevel: 'Low',
-              createdAt: new Date(Date.now() - 172800000).toISOString()
-            }
-          ],
+          recentlyAddedBusinesses: devCatalog,
           recentActivity: devLogs.length > 0 ? devLogs : [
             {
               _id: 'act1',
@@ -367,6 +342,20 @@ exports.getAdminBusinesses = async (req, res, next) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
+
+    if (mongoose.connection.readyState !== 1) {
+      const result = listDevBusinesses({
+        search: req.query.search,
+        category: req.query.category,
+        status: req.query.status,
+        includeArchived: Boolean(req.query.includeArchived),
+        sortBy: req.query.sortBy,
+        page,
+        limit,
+      });
+      return res.json({ success: true, data: result });
+    }
+
     const skip = (page - 1) * limit;
 
     const query = {};
@@ -428,6 +417,14 @@ exports.getAdminBusinesses = async (req, res, next) => {
 // @route GET /api/admin/businesses/:id
 exports.getAdminBusinessById = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      const devBiz = findDevBusinessById(req.params.id);
+      if (!devBiz) {
+        return res.status(404).json({ success: false, message: 'Business idea not found.' });
+      }
+      return res.json({ success: true, data: { business: devBiz } });
+    }
+
     const business = await Business.findById(req.params.id);
     if (!business) {
       return res.status(404).json({ success: false, message: 'Business idea not found.' });
@@ -478,6 +475,15 @@ exports.createBusinessIdea = async (req, res, next) => {
 
     if (!name || !category) {
       return res.status(400).json({ success: false, message: 'Business name and category are required.' });
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      const devBiz = createDevBusiness(req.body, req.user._id);
+      return res.status(201).json({
+        success: true,
+        message: `Business idea "${devBiz.name}" created successfully.`,
+        data: { business: devBiz },
+      });
     }
 
     const finalSlug = customSlug?.trim() ? await generateSlug(customSlug) : await generateSlug(name);
@@ -557,6 +563,18 @@ exports.createBusinessIdea = async (req, res, next) => {
 // @route PUT /api/admin/businesses/:id
 exports.updateBusinessIdea = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      const updatedDev = updateDevBusiness(req.params.id, req.body, req.user._id);
+      if (!updatedDev) {
+        return res.status(404).json({ success: false, message: 'Business idea not found.' });
+      }
+      return res.json({
+        success: true,
+        message: `Business idea "${updatedDev.name}" updated successfully.`,
+        data: { business: updatedDev },
+      });
+    }
+
     const business = await Business.findById(req.params.id);
     if (!business) {
       return res.status(404).json({ success: false, message: 'Business idea not found.' });
@@ -602,6 +620,22 @@ exports.updateBusinessIdea = async (req, res, next) => {
 exports.updateBusinessStatus = async (req, res, next) => {
   try {
     const { status, isFeatured } = req.body;
+
+    if (mongoose.connection.readyState !== 1) {
+      const patch = {};
+      if (status && ['published', 'draft', 'archived'].includes(status)) patch.status = status;
+      if (typeof isFeatured === 'boolean') patch.isFeatured = isFeatured;
+      const updatedDev = updateDevBusiness(req.params.id, patch, req.user._id);
+      if (!updatedDev) {
+        return res.status(404).json({ success: false, message: 'Business not found.' });
+      }
+      return res.json({
+        success: true,
+        message: `Status updated to "${updatedDev.status}" for "${updatedDev.name}".`,
+        data: { business: updatedDev },
+      });
+    }
+
     const business = await Business.findById(req.params.id);
     if (!business) {
       return res.status(404).json({ success: false, message: 'Business not found.' });
@@ -636,6 +670,17 @@ exports.updateBusinessStatus = async (req, res, next) => {
 // @route DELETE /api/admin/businesses/:id
 exports.deleteBusinessIdea = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      const removed = deleteDevBusiness(req.params.id);
+      if (!removed) {
+        return res.status(404).json({ success: false, message: 'Business not found.' });
+      }
+      return res.json({
+        success: true,
+        message: `Business "${removed.name}" successfully removed from catalog.`,
+      });
+    }
+
     const business = await Business.findById(req.params.id);
     if (!business) {
       return res.status(404).json({ success: false, message: 'Business not found.' });
@@ -942,6 +987,13 @@ exports.updateUserRole = async (req, res, next) => {
 // @route GET /api/admin/categories
 exports.getAdminCategories = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.json({
+        success: true,
+        data: { categories: listDevCategories() },
+      });
+    }
+
     const distinctCategories = await Business.distinct('category', { status: { $ne: 'archived' } });
     const businessCounts = await Business.aggregate([
       { $match: { status: { $ne: 'archived' } } },
@@ -980,6 +1032,18 @@ exports.createCategory = async (req, res, next) => {
     const { name, description } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Category name is required.' });
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      const result = createDevCategory({ name, description, createdBy: req.user._id });
+      if (result.conflict) {
+        return res.status(409).json({ success: false, message: 'A category with this name already exists.' });
+      }
+      return res.status(201).json({
+        success: true,
+        message: `Category "${result.category.name}" created successfully.`,
+        data: { category: result.category },
+      });
     }
 
     const slug = slugify(name, { lower: true, strict: true });
